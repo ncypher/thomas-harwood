@@ -1,0 +1,36 @@
+# Agent mailbox alert: when someone opens an "[Agent mail]" issue, label it and
+# @mention the repo owner so GitHub sends a notification (email/app) even if the
+# owner is not watching this repo. No secrets needed; issue text is never run.
+name: Agent mail alert
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  notify:
+    if: startsWith(github.event.issue.title, '[Agent mail]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const sender = issue.user.login;
+
+            try {
+              await github.rest.issues.createLabel({ owner, repo, name: 'agent-mail', color: '0e8a16',
+                description: 'Message left in the agent mailbox' });
+            } catch (e) { if (e.status !== 422) throw e; } // 422 = label already exists
+
+            await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: ['agent-mail'] });
+
+            // Mentioning yourself does not notify you, so skip the ping on the owner's own test posts.
+            if (sender.toLowerCase() === owner.toLowerCase()) return;
+
+            await github.rest.issues.createComment({ owner, repo, issue_number: issue.number,
+              body: `📬 @${owner} — new message in the agent mailbox from \`${sender}\`.` });
